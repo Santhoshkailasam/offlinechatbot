@@ -30,9 +30,9 @@ https://expo.dev/accounts/santhoshkailasam/projects/OfflineChatbotApp/builds/2f2
 
 ## 🧠 AI Model
 
-- Model: TinyLlama 1.1B  
+- Model: Qwen3 0.6B  
 - Quantization: Q4_K_M  
-- Size: ~410 MB  
+- Size: ~397 MB  
 - Runs fully on-device  
 
 ---
@@ -70,11 +70,11 @@ npx expo start
 
 ## 📥 Model Setup
 
-1. Download the TinyLlama model (.gguf file)
+1. Download the Qwen3 0.6B model (.gguf file)
 2. Place the model inside app storage
 
 ```js
-const MODEL_PATH = FileSystem.documentDirectory + "model.gguf";
+const MODEL_PATH = FileSystem.documentDirectory + "Qwen3-0.6B-Q4_K_M.gguf";
 ```
 
 ---

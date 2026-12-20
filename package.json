@@ -6,24 +6,38 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "test": "jest",
+    "test:unit": "jest __tests__/unit",
+    "test:integration": "jest __tests__/integration",
+    "test:component": "jest __tests__/component",
+    "test:e2e": "jest __tests__/e2e",
+    "test:performance": "jest __tests__/performance",
+    "test:security": "jest __tests__/security",
+    "test:coverage": "jest --coverage"
   },
   "dependencies": {
+    "@expo/vector-icons": "^15.0.2",
     "@react-native-async-storage/async-storage": "2.2.0",
-    "axios": "^1.14.0",
-    "expo": "~54.0.33",
-    "expo-av": "^16.0.8",
-    "expo-dev-client": "~6.0.20",
-    "expo-file-system": "~19.0.21",
-    "expo-linear-gradient": "~15.0.8",
-    "expo-sqlite": "^55.0.13",
-    "expo-status-bar": "~3.0.9",
-    "llama.rn": "^0.9.7",
-    "react": "19.1.0",
-    "react-native": "0.81.5",
-    "react-native-gifted-chat": "^3.3.2",
-    "react-native-safe-area-context": "~5.6.0",
+    "expo": "^58.0.0",
+    "expo-clipboard": "~58.0.4",
+    "expo-dev-client": "~58.0.23",
+    "expo-document-picker": "~58.0.5",
+    "expo-file-system": "~58.0.18",
+    "expo-speech-recognition": "^58.2.0",
+    "expo-status-bar": "~58.0.6",
+    "llama.rn": "^0.13.0",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
     "react-native-vector-icons": "^10.3.0"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "@react-native/jest-preset": "^0.88.2",
+    "@testing-library/react-native": "^13.3.3",
+    "jest": "~30.5.2",
+    "jest-expo": "~58.0.17",
+    "react-test-renderer": "^19.3.0"
+  }
 }

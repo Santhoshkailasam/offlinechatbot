@@ -6,8 +6,13 @@ import {
   StyleSheet,
   Animated,
   Dimensions,
+  Alert,
+  Image,
 } from "react-native";
+import { StatusBar } from "expo-status-bar";
+import InteractiveLogo from "../components/InteractiveLogo";
 import { downloadModel } from "../utils/modelManager";
+import { MODEL_NAME, MODEL_META } from "../utils/modelConfig";
 import { Ionicons } from "@expo/vector-icons";
 
 const { width } = Dimensions.get("window");
@@ -21,10 +26,14 @@ function Particle({ delay }) {
   const size = useRef(2 + Math.random() * 3).current;
 
   useEffect(() => {
+    let cancelled = false;
+    let currentAnim = null;
+
     const animate = () => {
+      if (cancelled) return;
       y.setValue(0);
       opacity.setValue(0);
-      Animated.sequence([
+      currentAnim = Animated.sequence([
         Animated.delay(delay),
         Animated.parallel([
           Animated.timing(y, {
@@ -45,10 +54,20 @@ function Particle({ delay }) {
             }),
           ]),
         ]),
-      ]).start(() => animate());
+      ]);
+      currentAnim.start(({ finished }) => {
+        if (finished && !cancelled) {
+          animate();
+        }
+      });
     };
     animate();
-  }, []);
+
+    return () => {
+      cancelled = true;
+      currentAnim?.stop();
+    };
+  }, [delay, opacity, y]);
 
   return (
     <Animated.View
@@ -72,16 +91,20 @@ function ProgressRing({ progress, downloading }) {
   const glowPulse = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
+    let rotateLoop = null;
+    let pulseLoop = null;
+
     if (downloading) {
-      Animated.loop(
+      rotateLoop = Animated.loop(
         Animated.timing(rotation, {
           toValue: 1,
           duration: 3000,
           useNativeDriver: true,
         }),
-      ).start();
+      );
+      rotateLoop.start();
 
-      Animated.loop(
+      pulseLoop = Animated.loop(
         Animated.sequence([
           Animated.timing(glowPulse, {
             toValue: 1.15,
@@ -94,12 +117,18 @@ function ProgressRing({ progress, downloading }) {
             useNativeDriver: true,
           }),
         ]),
-      ).start();
+      );
+      pulseLoop.start();
     } else {
       rotation.stopAnimation();
       glowPulse.stopAnimation();
     }
-  }, [downloading]);
+
+    return () => {
+      rotateLoop?.stop();
+      pulseLoop?.stop();
+    };
+  }, [downloading, glowPulse, rotation]);
 
   const spin = rotation.interpolate({
     inputRange: [0, 1],
@@ -127,14 +156,23 @@ function ProgressRing({ progress, downloading }) {
       {/* Center content */}
       <View style={styles.ringCenter}>
         {downloading ? (
-          <>
-            <Text style={styles.pctText}>{pct}</Text>
-            <Text style={styles.pctSymbol}>%</Text>
-          </>
+          <View style={{ alignItems: "center" }}>
+            <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+              <Text style={styles.pctText}>{pct}</Text>
+              <Text style={styles.pctSymbol}>%</Text>
+            </View>
+            <Text style={styles.ringStatus}>INSTALLING</Text>
+          </View>
         ) : progress >= 1 ? (
-          <Text style={styles.doneIcon}>✦</Text>
+          <View style={{ alignItems: "center", gap: 4 }}>
+            <Ionicons name="checkmark-circle" size={44} color="#4ADE80" />
+            <Text style={[styles.ringStatus, { color: "#4ADE80" }]}>READY</Text>
+          </View>
         ) : (
-          <Text style={styles.idleIcon}>⬡</Text>
+          <View style={{ alignItems: "center", gap: 6 }}>
+            <Ionicons name="download-outline" size={34} color="#D4AF5A" />
+            <Text style={styles.ringStatus}>OFFLINE MODEL</Text>
+          </View>
         )}
       </View>
     </Animated.View>
@@ -203,12 +241,16 @@ export default function DownloadScreen({ onComplete }) {
       setDone(true);
       // User taps Next to navigate — no auto redirect
     } else {
-      alert("Download failed ⚠️");
+      Alert.alert(
+        "Download Failed",
+        "Please check your internet connection and try again.",
+      );
     }
   };
 
   return (
     <View style={styles.container}>
+      <StatusBar style="light" />
       <View style={styles.gridOverlay} />
       <View style={[styles.blob, styles.blobTop]} />
       <View style={[styles.blob, styles.blobBottom]} />
@@ -224,10 +266,17 @@ export default function DownloadScreen({ onComplete }) {
           { opacity: titleOpacity, transform: [{ translateY: titleY }] },
         ]}
       >
-        <Text style={styles.eyebrow}>SK Tech AI · OFFLINE SUITE</Text>
-        <Text style={styles.title}>Edge Intelligence</Text>
+        <View style={styles.logoBadge}>
+          <Image
+            source={require("../../assets/kin-ai-icon.png")}
+            style={styles.logoImg}
+            resizeMode="cover"
+          />
+        </View>
+        <Text style={styles.eyebrow}>KINTLO AI · OFFLINE AI</Text>
+        <Text style={styles.title}>Kintlo AI</Text>
         <Text style={styles.subtitle}>
-          Deploy a sovereign AI model{"\n"}directly on your device
+          Private AI that works offline
         </Text>
       </Animated.View>
 
@@ -242,10 +291,17 @@ export default function DownloadScreen({ onComplete }) {
         <ProgressRing progress={progress} downloading={downloading} />
 
         <View style={styles.cardBody}>
-          <Text style={styles.modelName}>TinyLlama 1.1B · Q4_K_M</Text>
-          <Text style={styles.modelMeta}>
-            410 MB · Lightning Fast · On-device
-          </Text>
+          <View style={styles.modelRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.modelName}>{MODEL_NAME}</Text>
+              <Text style={styles.modelMeta}>{MODEL_META}</Text>
+            </View>
+            {(downloading || done) && (
+              <Text style={styles.pctBadge}>
+                {Math.round(progress * 100)}%
+              </Text>
+            )}
+          </View>
 
           {(downloading || done) && (
             <View style={styles.barTrack}>
@@ -258,10 +314,17 @@ export default function DownloadScreen({ onComplete }) {
             </View>
           )}
 
+          <View style={styles.divider} />
+
           <View style={styles.tags}>
-            {["Private", "No Cloud", "Fast"].map((t) => (
-              <View key={t} style={styles.tag}>
-                <Text style={styles.tagText}>{t}</Text>
+            {[
+              { icon: "shield-checkmark-outline", label: "Private" },
+              { icon: "cloud-offline-outline", label: "No Cloud" },
+              { icon: "flash-outline", label: "Fast" },
+            ].map((t) => (
+              <View key={t.label} style={styles.tag}>
+                <Ionicons name={t.icon} size={12} color="#D4AF5A" />
+                <Text style={styles.tagText}>{t.label}</Text>
               </View>
             ))}
           </View>
@@ -271,33 +334,40 @@ export default function DownloadScreen({ onComplete }) {
           style={{ transform: [{ scale: btnScale }], width: "100%" }}
         >
           <TouchableOpacity
-            style={[styles.button, done && styles.buttonDone]}
+            style={[
+              styles.button,
+              downloading && styles.buttonLoading,
+              done && styles.buttonDone,
+            ]}
             onPress={done ? onComplete : startDownload}
             disabled={downloading}
             activeOpacity={0.85}
           >
             <View style={styles.btnInner}>
-              <Text style={[styles.btnText, done && styles.btnTextDone]}>
+              {!downloading && !done && (
+                <Ionicons name="download-outline" size={18} color="#0B0D12" />
+              )}
+              <Text
+                style={[
+                  styles.btnText,
+                  downloading && styles.btnTextLoading,
+                  done && styles.btnTextDone,
+                ]}
+              >
                 {done
                   ? "Next"
                   : downloading
                     ? "Downloading…"
-                    : "Begin Download"}
+                    : "Download"}
               </Text>
-              {(done || (!downloading && !done)) && (
-                <Ionicons
-                  name="arrow-forward"
-                  size={18}
-                  color={done ? "#fff" : "#080c14"}
-                />
+              {done && (
+                <Ionicons name="arrow-forward" size={18} color="#fff" />
               )}
             </View>
           </TouchableOpacity>
         </Animated.View>
 
-        <Text style={styles.footNote}>
-          One-time setup · Runs fully offline after install
-        </Text>
+        <Text style={styles.footNote}>One-time setup · Works offline</Text>
       </Animated.View>
     </View>
   );
@@ -306,10 +376,29 @@ export default function DownloadScreen({ onComplete }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#080c14",
+    backgroundColor: "#0B0D12",
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
+  },
+  logoBadge: {
+    width: 88,
+    height: 88,
+    borderRadius: 24,
+    overflow: "hidden",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 2,
+    borderColor: "#E0F2FE",
+    marginBottom: 16,
+    shadowColor: "#0EA5E9",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.3,
+    shadowRadius: 16,
+    elevation: 10,
+  },
+  logoImg: {
+    width: "100%",
+    height: "100%",
   },
   gridOverlay: {
     position: "absolute",
@@ -342,43 +431,41 @@ const styles = StyleSheet.create({
   },
   header: {
     alignItems: "center",
-    marginBottom: 36,
+    marginBottom: 26,
     paddingHorizontal: 24,
   },
   eyebrow: {
-    color: "#c9a84c",
+    color: "#D4AF5A",
     fontSize: 10,
-    letterSpacing: 4,
+    letterSpacing: 3.5,
     fontWeight: "700",
-    marginBottom: 12,
-    opacity: 0.8,
+    marginBottom: 8,
   },
   title: {
-    color: "#f0ece0",
-    fontSize: 36,
-    fontWeight: "300",
-    letterSpacing: -0.5,
-    marginBottom: 10,
+    color: "#F3F4F6",
+    fontSize: 30,
+    fontWeight: "700",
+    letterSpacing: -0.3,
+    marginBottom: 8,
   },
   subtitle: {
-    color: "#8892a4",
+    color: "#8B95A7",
     fontSize: 14,
-    lineHeight: 22,
+    lineHeight: 21,
     textAlign: "center",
-    letterSpacing: 0.2,
   },
   card: {
-    width: width - 40,
-    backgroundColor: "#0e1520",
+    width: width - 36,
+    backgroundColor: "#141821",
     borderRadius: 28,
     borderWidth: 1,
-    borderColor: "#1e2d45",
-    padding: 28,
+    borderColor: "#222938",
+    padding: 26,
     alignItems: "center",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 24 },
-    shadowOpacity: 0.6,
-    shadowRadius: 40,
+    shadowOpacity: 0.55,
+    shadowRadius: 36,
     elevation: 20,
     overflow: "hidden",
   },
@@ -426,7 +513,20 @@ const styles = StyleSheet.create({
   },
   ringCenter: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ringStatus: {
+    color: "#8B95A7",
+    fontSize: 9,
+    fontWeight: "700",
+    letterSpacing: 1.8,
+    marginTop: 2,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: "#222938",
+    marginBottom: 14,
   },
   pctText: {
     color: "#f0ece0",
@@ -452,66 +552,90 @@ const styles = StyleSheet.create({
     width: "100%",
     marginBottom: 24,
   },
+  modelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 14,
+  },
+  pctBadge: {
+    color: "#D4AF5A",
+    fontSize: 13,
+    fontWeight: "700",
+    backgroundColor: "rgba(212,175,90,0.14)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
   modelName: {
-    color: "#e8e0cc",
+    color: "#F3F4F6",
     fontSize: 17,
-    fontWeight: "600",
-    letterSpacing: 0.3,
-    marginBottom: 4,
+    fontWeight: "700",
+    letterSpacing: 0.2,
+    marginBottom: 3,
   },
   modelMeta: {
-    color: "#4a5a72",
+    color: "#8B95A7",
     fontSize: 12,
-    letterSpacing: 0.5,
-    marginBottom: 16,
+    letterSpacing: 0.3,
   },
   barTrack: {
-    height: 2,
-    backgroundColor: "#1a2540",
-    borderRadius: 1,
+    height: 6,
+    backgroundColor: "#222938",
+    borderRadius: 3,
     overflow: "hidden",
     marginBottom: 16,
   },
   barFill: {
     height: "100%",
-    backgroundColor: "#c9a84c",
-    borderRadius: 1,
+    backgroundColor: "#D4AF5A",
+    borderRadius: 3,
   },
   tags: {
     flexDirection: "row",
+    justifyContent: "space-between",
     gap: 8,
   },
   tag: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
     borderWidth: 1,
-    borderColor: "#1e2d45",
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    backgroundColor: "#0a1020",
+    borderColor: "#222938",
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 7,
+    backgroundColor: "#0E1118",
   },
   tagText: {
-    color: "#4a6080",
+    color: "#C7CDD9",
     fontSize: 11,
-    letterSpacing: 0.8,
+    letterSpacing: 0.3,
     fontWeight: "600",
   },
   button: {
     width: "100%",
-    backgroundColor: "#c9a84c",
-    borderRadius: 14,
-    paddingVertical: 16,
-    marginBottom: 14,
-    shadowColor: "#c9a84c",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    elevation: 8,
+    backgroundColor: "#D4AF5A",
+    borderRadius: 16,
+    paddingVertical: 15,
+    marginBottom: 12,
+    shadowColor: "#D4AF5A",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.28,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  buttonLoading: {
+    backgroundColor: "#222938",
+    shadowOpacity: 0,
+    elevation: 0,
   },
   buttonDone: {
-    backgroundColor: "#1a3a20",
-    shadowColor: "#4CAF50",
+    backgroundColor: "#166534",
+    shadowColor: "#22C55E",
     borderWidth: 1,
-    borderColor: "#2d6e35",
+    borderColor: "#22C55E",
   },
   btnInner: {
     flexDirection: "row",
@@ -520,18 +644,21 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   btnText: {
-    color: "#080c14",
+    color: "#0B0D12",
     fontSize: 15,
     fontWeight: "700",
-    letterSpacing: 0.5,
+    letterSpacing: 0.3,
+  },
+  btnTextLoading: {
+    color: "#C7CDD9",
   },
   btnTextDone: {
     color: "#fff",
   },
   footNote: {
-    color: "#2a3a55",
+    color: "#6E7789",
     fontSize: 11,
-    letterSpacing: 0.3,
+    letterSpacing: 0.2,
     textAlign: "center",
   },
 });

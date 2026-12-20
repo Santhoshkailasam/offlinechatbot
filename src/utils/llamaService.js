@@ -1,18 +1,27 @@
 import * as FileSystem from "expo-file-system/legacy";
 import { initLlama, releaseAllLlama } from "llama.rn";
-import { SYSTEM_PROMPTS, RESPONSE_TEMPLATES } from "./prompts";
-
-const MODEL_URL =
-  "https://huggingface.co/microsoft/Phi-3-mini-4k-instruct-gguf/resolve/main/Phi-3-mini-4k-instruct-q4.gguf?download=true";
-
-const MODEL_PATH = FileSystem.documentDirectory + "tinyllama.gguf";
+import {
+  MODEL_NAME,
+  MODEL_URL,
+  MODEL_PATH,
+  MIN_MODEL_BYTES,
+  LLAMA_CONFIG,
+} from "./modelConfig";
+import {
+  getSystemPrompt,
+  sanitizePrompt,
+  RESPONSE_TEMPLATES,
+} from "./prompts";
 
 let llamaContext = null;
+let lastLoadError = null;
 
 export const checkModelExists = async () => {
   try {
     const fileInfo = await FileSystem.getInfoAsync(MODEL_PATH);
-    return fileInfo.exists;
+    return Boolean(
+      fileInfo.exists && (fileInfo.size ?? 0) >= MIN_MODEL_BYTES,
+    );
   } catch (err) {
     console.log("❌ Check error:", err);
     return false;
@@ -21,7 +30,7 @@ export const checkModelExists = async () => {
 
 export const downloadModel = async (onProgress) => {
   try {
-    console.log("📥 Downloading Phi-3 model...");
+    console.log(`📥 Downloading ${MODEL_NAME} model...`);
 
     const downloadResumable = FileSystem.createDownloadResumable(
       MODEL_URL,
@@ -48,36 +57,35 @@ export const downloadModel = async (onProgress) => {
 };
 
 export const loadModel = async () => {
-  // Already loaded
   if (llamaContext) {
     console.log("✅ Model already loaded");
     return;
   }
 
-  // Guard: make sure file exists before loading
+  lastLoadError = null;
   const fileInfo = await FileSystem.getInfoAsync(MODEL_PATH);
   if (!fileInfo.exists) {
+    lastLoadError = "Model file not found. Please download the model first.";
     console.log("⚠️ Model file not found, skipping load");
     return;
   }
 
+  if ((fileInfo.size ?? 0) < MIN_MODEL_BYTES) {
+    lastLoadError =
+      "Model file is incomplete or corrupted. Please delete and re-download the model.";
+    console.log("⚠️ Model file too small, skipping load:", fileInfo.size);
+    return;
+  }
+
   try {
-    console.log("🧠 Loading TinyLlama into memory...");
+    console.log(`🧠 Loading ${MODEL_NAME} into memory...`);
     console.log("📂 File size:", fileInfo.size, "bytes");
 
-    // Use simpler config for Android compatibility
-    const config = {
-      model: MODEL_PATH,
-      use_mlock: false,
-      n_ctx: 512, // Larger context window for complete responses
-      n_threads: 4, // 4 threads for good speed
-    };
-
-    console.log("⚙️ Config:", JSON.stringify(config));
-    console.log("⏳ Calling initLlama - TinyLlama loads fast...");
-    llamaContext = await initLlama(config);
+    llamaContext = await initLlama(LLAMA_CONFIG);
 
     if (!llamaContext) {
+      lastLoadError =
+        "Native AI engine (llama.rn) returned null. Use a development build or APK, not Expo Go.";
       console.log(
         "⚠️ initLlama returned null, model may not be initialized properly",
       );
@@ -87,13 +95,21 @@ export const loadModel = async () => {
     console.log("✅ initLlama returned:", typeof llamaContext);
     console.log("✅ Model loaded and cached in memory!");
   } catch (err) {
-    console.log("❌ Load error:", err.message || err);
-    console.log("Error details:", JSON.stringify(err));
+    const rawMsg = err?.message || String(err);
+    lastLoadError =
+      /null|RNLlama|native module|not linked/i.test(rawMsg)
+        ? `Native AI engine (llama.rn) is unavailable (${rawMsg}). Please run a development build or APK instead of Expo Go.`
+        : rawMsg;
+    console.log("❌ Load error:", rawMsg);
     llamaContext = null;
   }
 };
 
-export const generateResponse = async (prompt, personality = "assistant") => {
+export const generateResponse = async (
+  prompt,
+  personality = "assistant",
+  onToken,
+) => {
   try {
     console.log("🤖 generateResponse called with:", prompt.substring(0, 50));
 
@@ -104,33 +120,49 @@ export const generateResponse = async (prompt, personality = "assistant") => {
 
     if (!llamaContext) {
       console.log("❌ Model failed to load");
-      return RESPONSE_TEMPLATES.notLoaded;
+      return lastLoadError
+        ? `⚠️ Model not loaded: ${lastLoadError}`
+        : RESPONSE_TEMPLATES.notLoaded;
     }
 
-    const fullPrompt = `<|system|>${SYSTEM_PROMPTS[personality] || SYSTEM_PROMPTS.assistant}
-<|user|>${prompt}
-<|assistant|>`;
+    const safePrompt = sanitizePrompt(prompt);
+    const fullPrompt = `<|im_start|>system
+${getSystemPrompt(personality)} /no_think<|im_end|>
+<|im_start|>user
+${safePrompt}<|im_end|>
+<|im_start|>assistant
+`;
 
     console.log("⏳ Starting completion request...");
-
-    // Create the completion promise - NO timeout, let it finish
-    console.log("⏳ Starting completion request...");
-    const result = await llamaContext.completion({
-      prompt: fullPrompt,
-      n_predict: 800, // More tokens for complete comparative answers
-      temperature: 0.2, // Even lower for more direct responses
-      top_p: 0.4, // Even lower for less randomness
-      stop: ["<|user|>", "<|assistant|>"],
-    });
+    let streamed = "";
+    const result = await llamaContext.completion(
+      {
+        prompt: fullPrompt,
+        n_predict: 256,
+        temperature: 0.3,
+        top_p: 0.9,
+        stop: ["<|im_end|>", "<|im_start|>"],
+      },
+      (data) => {
+        if (!onToken || !data?.token) return;
+        streamed += data.token;
+        const clean = streamed.replace(/<think>[\s\S]*?<\/think>/gi, "").trimStart();
+        if (clean) onToken(clean);
+      },
+    );
 
     console.log("✅ Response received, processing...");
-    console.log("Response length:", result.text?.length || 0);
 
-    // Clean up response: remove preambles only
-    let text = result.text?.trim() || RESPONSE_TEMPLATES.noResponse;
+    // Strip any Qwen3 <think>...</think> reasoning tags from visible output
+    let text = (result.text || "")
+      .replace(/<think>[\s\S]*?<\/think>/gi, "")
+      .trim();
 
-    // Only remove common preambles: "Sure", "Happy to help", "Here's", "Let me", etc.
-    // Don't remove numbered lists like "1. React" - only remove at very start
+    if (!text) {
+      return RESPONSE_TEMPLATES.noResponse;
+    }
+
+    // Remove common preambles
     text = text
       .replace(
         /^(Sure[,.]?\s*|Happy to help[,.]?\s*|Here['']?s\s*|Let me\s*|Of course[,.]?\s*)/gi,
@@ -142,12 +174,10 @@ export const generateResponse = async (prompt, personality = "assistant") => {
     text = text.replace(/([^\n])(\d+\.|[A-Z]\.)\s+/g, "$1\n$2 ").trim();
 
     // Add better spacing for comparison responses
-    // Split by common keywords and add double newlines
     text = text.replace(
       /\n(React|React Native|VS\.|Difference|Similarity|Key Point|Pros|Cons|Advantages|Disadvantages):/gi,
       "\n\n$1:",
     );
-    text = text.replace(/\n(?=[•\-*])/g, "\n"); // Preserve bullet points
 
     console.log("✅ Response generated successfully");
     return text;
@@ -157,10 +187,21 @@ export const generateResponse = async (prompt, personality = "assistant") => {
   }
 };
 
+export const stopGeneration = async () => {
+  try {
+    if (llamaContext?.stopCompletion) {
+      await llamaContext.stopCompletion();
+    }
+  } catch (err) {
+    console.log("❌ Stop error:", err);
+  }
+};
+
 export const unloadModel = async () => {
   try {
     await releaseAllLlama();
     llamaContext = null;
+    lastLoadError = null;
     console.log("🧹 Model unloaded");
   } catch (err) {
     console.log("❌ Unload error:", err);
@@ -169,3 +210,4 @@ export const unloadModel = async () => {
 
 export const getModelPath = () => MODEL_PATH;
 export const isModelLoaded = () => llamaContext !== null;
+export const getLastLoadError = () => lastLoadError;

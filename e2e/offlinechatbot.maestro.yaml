@@ -1,0 +1,54 @@
+appId: com.monakinkailasam.OfflineChatbotApp
+---
+# Full Device E2E Test Flow (Run with: maestro test e2e/offlinechatbot.maestro.yaml)
+# Requires an Android emulator or device with the development/preview APK installed.
+
+- launchApp:
+    clearState: true
+
+# 1. Onboarding / Download Screen
+- assertVisible: "Edge Intelligence"
+- assertVisible: "Download"
+- assertVisible: "Qwen3 0.6B · Q4_K_M"
+- tapOn: "Download"
+
+# Wait for download completion (adjust timeout for real network speed)
+- extendedWaitUntil:
+    visible: "Next"
+    timeout: 300000
+- tapOn: "Next"
+
+# 2. Chat Screen Empty State
+- assertVisible: "Kintlo AI"
+- assertVisible: "How can I assist you?"
+
+# 3. Send a message
+- tapOn: "Message Kintlo AI…"
+- inputText: "Hello"
+- tapOn:
+    point: "92%,92%"
+- extendedWaitUntil:
+    notVisible: "Generation stopped"
+    timeout: 60000
+
+# 4. Toggle Theme (Dark -> Light -> Dark)
+- tapOn: "🌙"
+- assertVisible: "☀️"
+- tapOn: "☀️"
+- assertVisible: "🌙"
+
+# 5. Open Side Panel & Create New Chat
+- tapOn:
+    point: "8%,7%"
+- assertVisible: "HISTORY"
+- tapOn: "New Chat"
+- assertVisible: "How can I assist you?"
+
+# 6. Clear All History
+- tapOn:
+    point: "8%,7%"
+- assertVisible: "Clear All History"
+- tapOn: "Clear All History"
+- assertVisible: "Delete All"
+- tapOn: "Delete All"
+

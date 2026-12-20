@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "OfflineChatbotApp",
+    "name": "Kintlo AI",
     "slug": "OfflineChatbotApp",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/ailogo.png",
+    "icon": "./assets/kin-ai-icon.png",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/ailogo.png",
+      "image": "./assets/kin-ai-icon.png",
       "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
@@ -16,18 +16,24 @@
       "supportsTablet": true
     },
     "android": {
-       "softwareKeyboardLayoutMode": "pan",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/ailogo.png",
+        "foregroundImage": "./assets/kin-ai-icon.png",
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,
-      "package": "com.santhoshkailasam.OfflineChatbotApp"
+      "package": "com.monakinkailasam.OfflineChatbotApp",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
-      "favicon": "./assets/ailogo.png"
+      "favicon": "./assets/kin-ai-icon.png"
     },
-    "plugins": [],
+    "plugins": [
+      "expo-status-bar",
+      "expo-speech-recognition"
+    ],
     "extra": {
       "eas": {
         "projectId": "18ba17d8-44cf-421f-bfeb-e3da2c61b6e4"

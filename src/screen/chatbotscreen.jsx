@@ -6,137 +6,103 @@ import {
   TouchableOpacity,
   FlatList,
   StyleSheet,
-  KeyboardAvoidingView,
   Platform,
   Animated,
   ScrollView,
   Modal,
   Alert,
-  Clipboard,
+  Keyboard,
 } from "react-native";
+import * as Clipboard from "expo-clipboard";
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
+
+// Lazy-load expo-speech-recognition so the app still opens in Expo Go
+let ExpoSpeechRecognitionModule = null;
+try {
+  ExpoSpeechRecognitionModule =
+    require("expo-speech-recognition").ExpoSpeechRecognitionModule;
+} catch {
+  ExpoSpeechRecognitionModule = null;
+}
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { loadModel, generateResponse } from "../utils/llamaService";
+import {
+  loadModel,
+  generateResponse,
+  stopGeneration,
+} from "../utils/llamaService";
+import { StatusBar } from "expo-status-bar";
+import InteractiveLogo from "../components/InteractiveLogo";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { Keyboard } from "react-native";
 // ─── Theme Palettes ──────────────────────────────────────────────────────────
 const DARK = {
-  bg: "#080A0F",
-  card: "#131720",
-  border: "#1E2535",
-  gold: "#C9A84C",
-  goldDim: "#7A6228",
-  user: "#1A2540",
-  userBorder: "#2A3D6B",
-  text: "#EAE8E1",
-  muted: "#6B7280",
-  panel: "#0B0D14",
-  panelItem: "#131720",
-  panelActive: "#1E2A3A",
-  overlay: "rgba(0,0,0,0.6)",
-  toggleTrack: "#1E2535",
-  danger: "#2D1515",
+  bg: "#0B0D12",
+  card: "#141821",
+  border: "#222938",
+  gold: "#D4AF5A",
+  goldDim: "#80662C",
+  goldSoft: "rgba(212,175,90,0.14)",
+  user: "#1E2B47",
+  userBorder: "#314876",
+  text: "#F3F4F6",
+  muted: "#8B95A7",
+  panel: "#0E1118",
+  panelItem: "#151A24",
+  panelActive: "#1E2636",
+  overlay: "rgba(0,0,0,0.65)",
+  toggleTrack: "#222938",
+  danger: "#2E1518",
   dangerText: "#F87171",
-  sendIcon: "#080A0F",
+  sendIcon: "#0B0D12",
+  inputBg: "#1C2230",
+  composerShadow: 0.4,
+  bubbleShadow: 0.25,
 };
 
 const LIGHT = {
-  bg: "#F5F3EE",
+  bg: "#FAF9F6",
   card: "#FFFFFF",
-  border: "#E0DBD1",
-  gold: "#A07828",
-  goldDim: "#C9A84C",
-  user: "#EAF0FF",
-  userBorder: "#B8CAEE",
-  text: "#1A1814",
-  muted: "#8A8580",
-  panel: "#EDEAE3",
+  border: "#E6E1D6",
+  gold: "#9E7218",
+  goldDim: "#C9A145",
+  goldSoft: "rgba(158,114,24,0.10)",
+  user: "#E8EFFD",
+  userBorder: "#C5D6F7",
+  text: "#18181B",
+  muted: "#6E6A61",
+  panel: "#F3F1EC",
   panelItem: "#FFFFFF",
-  panelActive: "#E8E2D6",
-  overlay: "rgba(0,0,0,0.3)",
-  toggleTrack: "#D6D1C8",
+  panelActive: "#ECE7DC",
+  overlay: "rgba(15,15,20,0.35)",
+  toggleTrack: "#DBD5C9",
   danger: "#FEE2E2",
   dangerText: "#B91C1C",
   sendIcon: "#FFFFFF",
+  inputBg: "#F1EEE7",
+  composerShadow: 0.1,
+  bubbleShadow: 0.06,
 };
 
-// ─── Typing Dots ─────────────────────────────────────────────────────────────
-function TypingDots({ C }) {
-  const dots = [
-    useRef(new Animated.Value(0)).current,
-    useRef(new Animated.Value(0)).current,
-    useRef(new Animated.Value(0)).current,
-  ];
-  useEffect(() => {
-    const anims = dots.map((dot, i) =>
-      Animated.loop(
-        Animated.sequence([
-          Animated.delay(i * 160),
-          Animated.timing(dot, {
-            toValue: 1,
-            duration: 300,
-            useNativeDriver: true,
-          }),
-          Animated.timing(dot, {
-            toValue: 0,
-            duration: 300,
-            useNativeDriver: true,
-          }),
-          Animated.delay(480 - i * 160),
-        ]),
-      ),
-    );
-    Animated.parallel(anims).start();
-    return () => anims.forEach((a) => a.stop());
-  }, []);
+const QUICK_PROMPTS = [
+  { icon: "bulb-outline", label: "Explain edge AI simply" },
+  { icon: "code-slash-outline", label: "Write a JS debounce function" },
+  { icon: "swap-horizontal-outline", label: "React vs React Native" },
+  { icon: "list-outline", label: "5 daily focus tips" },
+];
 
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "flex-end",
-        marginBottom: 12,
-        marginLeft: 36,
-      }}
-    >
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          backgroundColor: C.card,
-          borderWidth: 1,
-          borderColor: C.border,
-          borderRadius: 16,
-          borderBottomLeftRadius: 4,
-          paddingHorizontal: 16,
-          paddingVertical: 14,
-          gap: 5,
-        }}
-      >
-        {dots.map((dot, i) => (
-          <Animated.View
-            key={i}
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: 3,
-              backgroundColor: C.gold,
-              opacity: dot,
-              transform: [
-                {
-                  translateY: dot.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0, -4],
-                  }),
-                },
-              ],
-            }}
-          />
-        ))}
-      </View>
-    </View>
-  );
-}
+const AI_MODES = [
+  { id: "assistant", label: "Assistant", desc: "Brief & direct answers", icon: "sparkles-outline" },
+  { id: "teacher", label: "Teacher", desc: "Step-by-step explanations", icon: "school-outline" },
+  { id: "coder", label: "Coder", desc: "Clean code & debugging", icon: "code-slash-outline" },
+];
+
+const ACTION_TEMPLATES = [
+  { icon: "document-text-outline", label: "Summarize", prefix: "Summarize this: " },
+  { icon: "bulb-outline", label: "Explain simply", prefix: "Explain simply: " },
+  { icon: "bug-outline", label: "Fix code", prefix: "Fix this code:\n" },
+  { icon: "language-outline", label: "Translate", prefix: "Translate to English: " },
+];
 
 // ─── Animated Loading Bubble ──────────────────────────────────────────────────
 function AnimatedLoadingBubble({ C }) {
@@ -310,7 +276,7 @@ function MessageBubble({ item, C }) {
 
   const handleCopy = async () => {
     try {
-      await Clipboard.setString(item.text);
+      await Clipboard.setStringAsync(item.text);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000); // Reset after 2 seconds
     } catch (err) {
@@ -355,15 +321,20 @@ function MessageBubble({ item, C }) {
 
       <View
         style={{
-          maxWidth: "78%",
-          borderRadius: 16,
+          maxWidth: "80%",
+          borderRadius: 18,
           paddingHorizontal: 14,
-          paddingVertical: 10,
+          paddingVertical: 11,
           backgroundColor: isUser ? C.user : C.card,
           borderWidth: 1,
           borderColor: isUser ? C.userBorder : C.border,
-          borderBottomRightRadius: isUser ? 4 : 16,
-          borderBottomLeftRadius: isUser ? 16 : 4,
+          borderBottomRightRadius: isUser ? 4 : 18,
+          borderBottomLeftRadius: isUser ? 18 : 4,
+          shadowColor: "#000",
+          shadowOffset: { width: 0, height: 2 },
+          shadowOpacity: C.bubbleShadow,
+          shadowRadius: 6,
+          elevation: 2,
         }}
       >
         {isUser ? (
@@ -403,10 +374,11 @@ function MessageBubble({ item, C }) {
           {/* Copy button */}
           <TouchableOpacity
             onPress={handleCopy}
+            accessibilityLabel="Copy message"
             style={{
-              padding: 6,
-              borderRadius: 8,
-              backgroundColor: copied ? C.gold + "25" : C.border,
+              padding: 5,
+              borderRadius: 7,
+              backgroundColor: copied ? C.goldSoft : "transparent",
               borderWidth: 1,
               borderColor: copied ? C.gold : C.border,
             }}
@@ -477,6 +449,8 @@ function SidePanel({
   onSelectSession,
   onDeleteSession,
   onNewChat,
+  isDark,
+  onToggleTheme,
   C,
 }) {
   const slideAnim = useRef(new Animated.Value(-300)).current;
@@ -584,10 +558,10 @@ function SidePanel({
             >
               <Text
                 style={{
-                  fontFamily: Platform.OS === "ios" ? "Georgia" : "serif",
-                  fontSize: 16,
+                  fontSize: 15,
+                  fontWeight: "700",
                   color: C.gold,
-                  letterSpacing: 4,
+                  letterSpacing: 2.5,
                 }}
               >
                 HISTORY
@@ -778,6 +752,41 @@ function SidePanel({
               <View style={{ height: 16 }} />
             </ScrollView>
 
+            {/* Appearance / Theme Toggle Row */}
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginHorizontal: 14,
+                marginBottom: 10,
+                paddingVertical: 10,
+                paddingHorizontal: 14,
+                borderRadius: 10,
+                backgroundColor: C.panelItem,
+                borderWidth: 1,
+                borderColor: C.border,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Ionicons
+                  name={isDark ? "moon-outline" : "sunny-outline"}
+                  size={16}
+                  color={C.gold}
+                />
+                <Text
+                  style={{
+                    color: C.text,
+                    fontSize: 13,
+                    fontWeight: "500",
+                  }}
+                >
+                  {isDark ? "Dark Mode" : "Light Mode"}
+                </Text>
+              </View>
+              <ThemeToggle isDark={isDark} onToggle={onToggleTheme} C={C} />
+            </View>
+
             {/* Clear All Footer */}
             {sessions.length > 0 && (
               <TouchableOpacity
@@ -846,6 +855,121 @@ function ChatScreen() {
   const sendScale = useRef(new Animated.Value(1)).current;
   const shouldContinueStreaming = useRef(true);
   const currentBotMsgId = useRef(null);
+  const [isListening, setIsListening] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [personality, setPersonality] = useState("assistant");
+  const [attachedDoc, setAttachedDoc] = useState(null);
+  const [toastMsg, setToastMsg] = useState(null);
+
+  const handleAttachDocument = async () => {
+    setActionsOpen(false);
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ["text/plain", "text/markdown", "text/csv", "application/json"],
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled || !result.assets?.[0]) return;
+      const asset = result.assets[0];
+      const raw = await FileSystem.readAsStringAsync(asset.uri);
+      const maxChars = 4000;
+      const content =
+        raw.length > maxChars ? raw.slice(0, maxChars) + "\n...[truncated]" : raw;
+      setAttachedDoc({
+        name: asset.name || "document.txt",
+        content,
+        truncated: raw.length > maxChars,
+      });
+      showToast(`Attached: ${asset.name || "document.txt"}`);
+    } catch (err) {
+      Alert.alert(
+        "Unable to Read File",
+        "Please select a plain text file (.txt, .md, .csv, or .json).",
+      );
+    }
+  };
+  const chatFadeAnim = useRef(new Animated.Value(1)).current;
+  const toastAnim = useRef(new Animated.Value(0)).current;
+
+  const showToast = (text) => {
+    setToastMsg(text);
+    toastAnim.setValue(0);
+    Animated.sequence([
+      Animated.timing(toastAnim, {
+        toValue: 1,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+      Animated.delay(1400),
+      Animated.timing(toastAnim, {
+        toValue: 0,
+        duration: 250,
+        useNativeDriver: true,
+      }),
+    ]).start(() => setToastMsg(null));
+  };
+
+  useEffect(() => {
+    if (!ExpoSpeechRecognitionModule?.addListener) return undefined;
+    const subs = [
+      ExpoSpeechRecognitionModule.addListener("start", () =>
+        setIsListening(true),
+      ),
+      ExpoSpeechRecognitionModule.addListener("end", () =>
+        setIsListening(false),
+      ),
+      ExpoSpeechRecognitionModule.addListener("result", (event) => {
+        const transcript = event?.results?.[0]?.transcript;
+        if (transcript) setMessage(transcript);
+      }),
+      ExpoSpeechRecognitionModule.addListener("error", (event) => {
+        setIsListening(false);
+        if (
+          event?.error &&
+          event.error !== "no-speech" &&
+          event.error !== "aborted"
+        ) {
+          showToast(`Voice error: ${event.error}`);
+        }
+      }),
+    ];
+    return () => subs.forEach((s) => s?.remove?.());
+  }, []);
+
+  const handleVoicePress = async () => {
+    if (!ExpoSpeechRecognitionModule) {
+      Alert.alert(
+        "Voice Input Unavailable",
+        "Voice-to-text works inside your installed APK (not Expo Go).",
+      );
+      return;
+    }
+    try {
+      if (isListening) {
+        ExpoSpeechRecognitionModule.stop();
+        setIsListening(false);
+        return;
+      }
+      const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!perm?.granted) {
+        Alert.alert(
+          "Microphone Permission",
+          "Please allow microphone access to use voice-to-text.",
+        );
+        return;
+      }
+      ExpoSpeechRecognitionModule.start({
+        lang: "en-US",
+        interimResults: true,
+        continuous: false,
+      });
+    } catch (err) {
+      setIsListening(false);
+      Alert.alert(
+        "Voice Input Unavailable",
+        "Could not start speech recognition on this device.",
+      );
+    }
+  };
 
   useEffect(() => {
     const initialize = async () => {
@@ -906,6 +1030,18 @@ function ChatScreen() {
   // ── Session Helpers ───────────────────────────────────────────────────────────
   const createNewSession = () => {
     const id = Date.now().toString();
+    Animated.sequence([
+      Animated.timing(chatFadeAnim, {
+        toValue: 0.3,
+        duration: 120,
+        useNativeDriver: true,
+      }),
+      Animated.timing(chatFadeAnim, {
+        toValue: 1,
+        duration: 220,
+        useNativeDriver: true,
+      }),
+    ]).start();
     setSessions((prev) => {
       const updated = [...prev, { id, messages: [] }];
       persist(updated);
@@ -914,6 +1050,7 @@ function ChatScreen() {
     setCurrentSessionId(id);
     setMessage("");
     setPanelOpen(false); // Auto-close panel on new chat
+    showToast("New chat started");
   };
 
   const selectSession = (id) => setCurrentSessionId(id);
@@ -938,12 +1075,14 @@ function ChatScreen() {
     setPanelOpen(false); // Auto-close panel on delete
   };
 
-  const updateCurrentMessages = (updater) => {
+  const updateCurrentMessages = (updater, shouldPersist = true) => {
     setSessions((prev) => {
       const updated = prev.map((s) =>
         s.id === currentSessionId ? { ...s, messages: updater(s.messages) } : s,
       );
-      persist(updated);
+      if (shouldPersist) {
+        persist(updated);
+      }
       return updated;
     });
   };
@@ -965,8 +1104,9 @@ function ChatScreen() {
     sendMessage();
   };
 
-  const stopMessage = () => {
+  const stopMessage = async () => {
     shouldContinueStreaming.current = false;
+    await stopGeneration();
     // Update the message to show stopped indicator
     if (currentBotMsgId.current) {
       updateCurrentMessages((prev) =>
@@ -987,15 +1127,25 @@ function ChatScreen() {
   };
 
   const sendMessage = async () => {
-    if (!message.trim()) return;
+    if (!isInitialized || !currentSessionId || (!message.trim() && !attachedDoc)) return;
     shouldContinueStreaming.current = true; // Reset flag
+    const docSnapshot = attachedDoc;
+    const rawUserText = message.trim() || `Summarize ${docSnapshot.name}`;
+    const displayText = docSnapshot
+      ? `📎 ${docSnapshot.name}\n${rawUserText}`
+      : rawUserText;
+    const promptText = docSnapshot
+      ? `Document (${docSnapshot.name}):\n"""\n${docSnapshot.content}\n"""\n\nUser request: ${rawUserText}`
+      : rawUserText;
+
     const userMsg = {
       id: Date.now().toString(),
-      text: message.trim(),
+      text: displayText,
       sender: "user",
     };
     updateCurrentMessages((prev) => [...prev, userMsg]);
     setMessage("");
+    setAttachedDoc(null);
 
     // Add bot message immediately with loading indicator
     const botMsgId = Date.now().toString() + "b";
@@ -1005,45 +1155,45 @@ function ChatScreen() {
       text: "...",
       sender: "bot",
     };
-    updateCurrentMessages((prev) => [...prev, placeholderMsg]);
+    updateCurrentMessages((prev) => [...prev, placeholderMsg], false);
     setLoading(true);
 
     try {
-      const aiReply = await generateResponse(message.trim());
+      const aiReply = await generateResponse(promptText, personality, (partial) => {
+        if (!shouldContinueStreaming.current) return;
+        updateCurrentMessages(
+          (prev) =>
+            prev.map((msg) =>
+              msg.id === botMsgId ? { ...msg, text: partial } : msg,
+            ),
+          false,
+        );
+      });
 
-      // Stream the response word by word
-      const words = aiReply.split(/(\s+)/); // Split by whitespace but keep spaces
-      let displayedText = "";
-
-      for (let i = 0; i < words.length; i++) {
-        // Check if user stopped the generation
-        if (!shouldContinueStreaming.current) {
-          console.log("⛔ Generation stopped by user");
-          // Update message to show stopped
-          updateCurrentMessages((prev) =>
+      if (!shouldContinueStreaming.current) {
+        updateCurrentMessages(
+          (prev) =>
             prev.map((msg) =>
               msg.id === botMsgId
                 ? {
                     ...msg,
-                    text: displayedText || "⛔ Generation stopped",
+                    text:
+                      msg.text === "..."
+                        ? "⛔ Generation stopped"
+                        : msg.text,
                   }
                 : msg,
             ),
-          );
-          break;
-        }
-
-        displayedText += words[i];
-
-        // Update message with current text
-        updateCurrentMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === botMsgId ? { ...msg, text: displayedText } : msg,
-          ),
+          true,
         );
-
-        // Add delay between words (30ms)
-        await new Promise((resolve) => setTimeout(resolve, 30));
+      } else {
+        updateCurrentMessages(
+          (prev) =>
+            prev.map((msg) =>
+              msg.id === botMsgId ? { ...msg, text: aiReply } : msg,
+            ),
+          true,
+        );
       }
     } catch (err) {
       // Update placeholder with error message
@@ -1084,6 +1234,7 @@ function ChatScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }} edges={["top"]}>
+      <StatusBar style={isDark ? "light" : "dark"} />
       {/* Side Panel */}
       <SidePanel
         visible={panelOpen}
@@ -1093,6 +1244,8 @@ function ChatScreen() {
         onSelectSession={selectSession}
         onDeleteSession={deleteSession}
         onNewChat={createNewSession}
+        isDark={isDark}
+        onToggleTheme={() => setIsDark((d) => !d)}
         C={C}
       />
 
@@ -1102,91 +1255,368 @@ function ChatScreen() {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          paddingHorizontal: 16,
-          paddingVertical: 12,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
           backgroundColor: C.bg,
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: C.border,
         }}
       >
-        {/* Hamburger menu */}
+        {/* Rounded Menu Button */}
         <TouchableOpacity
           onPress={() => setPanelOpen(true)}
-          style={{ padding: 6 }}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityLabel="Open chat history"
+          activeOpacity={0.75}
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 12,
+            backgroundColor: C.card,
+            borderWidth: 1,
+            borderColor: C.border,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
         >
-          <View style={{ gap: 5 }}>
-            <View
-              style={{
-                width: 22,
-                height: 2,
-                borderRadius: 1,
-                backgroundColor: C.gold,
-              }}
-            />
-            <View
-              style={{
-                width: 16,
-                height: 2,
-                borderRadius: 1,
-                backgroundColor: C.gold,
-              }}
-            />
-            <View
-              style={{
-                width: 22,
-                height: 2,
-                borderRadius: 1,
-                backgroundColor: C.gold,
-              }}
-            />
-          </View>
+          <Ionicons name="menu" size={21} color={C.gold} />
         </TouchableOpacity>
 
-        {/* Center title */}
+        {/* Clean Centered Title */}
         <View style={{ alignItems: "center" }}>
           <Text
             style={{
-              fontFamily: Platform.OS === "ios" ? "Georgia" : "serif",
-              fontSize: 22,
-              letterSpacing: 5,
-              color: C.gold,
-              fontWeight: "400",
+              fontSize: 18,
+              letterSpacing: 1.2,
+              color: C.text,
+              fontWeight: "700",
             }}
           >
-            SKTech AI
+            Kintlo AI
           </Text>
-          <Text
+          <View
             style={{
-              fontSize: 9,
-              letterSpacing: 1.5,
-              color: C.muted,
-              textTransform: "uppercase",
-              marginTop: 1,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
+              marginTop: 2,
             }}
           >
-            Edge Intelligence · Offline
-          </Text>
+            <View
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: 3,
+                backgroundColor: "#22C55E",
+              }}
+            />
+            <Text
+              style={{
+                fontSize: 10,
+                letterSpacing: 0.9,
+                color: C.muted,
+                textTransform: "uppercase",
+                fontWeight: "600",
+              }}
+            >
+              Offline · {personality}
+            </Text>
+          </View>
         </View>
 
-        {/* Right: theme toggle + LOCAL badge */}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <ThemeToggle
-            isDark={isDark}
-            onToggle={() => setIsDark((d) => !d)}
-            C={C}
-          />
-        </View>
+        {/* Right: New Chat Button */}
+        <TouchableOpacity
+          onPress={createNewSession}
+          accessibilityLabel="New chat"
+          activeOpacity={0.75}
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 12,
+            backgroundColor: C.card,
+            borderWidth: 1,
+            borderColor: C.border,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Ionicons name="create-outline" size={19} color={C.gold} />
+        </TouchableOpacity>
       </View>
 
-      {/* Divider */}
-      <View
-        style={{
-          height: StyleSheet.hairlineWidth,
-          backgroundColor: C.border,
-          marginHorizontal: 20,
-        }}
-      />
+      {/* Actions & AI Mode Sheet */}
+      <Modal
+        transparent
+        visible={actionsOpen}
+        animationType="fade"
+        onRequestClose={() => setActionsOpen(false)}
+      >
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => setActionsOpen(false)}
+          style={{
+            flex: 1,
+            backgroundColor: C.overlay,
+            justifyContent: "flex-end",
+          }}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={{
+              backgroundColor: C.panel,
+              borderTopLeftRadius: 24,
+              borderTopRightRadius: 24,
+              borderTopWidth: 1,
+              borderColor: C.border,
+              paddingHorizontal: 18,
+              paddingTop: 14,
+              paddingBottom: 28,
+            }}
+          >
+            <View
+              style={{
+                width: 36,
+                height: 4,
+                borderRadius: 2,
+                backgroundColor: C.border,
+                alignSelf: "center",
+                marginBottom: 16,
+              }}
+            />
+
+            {/* Sheet Header */}
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: 16,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 16,
+                  fontWeight: "700",
+                  color: C.text,
+                  letterSpacing: 0.3,
+                }}
+              >
+                Actions
+              </Text>
+              <TouchableOpacity
+                onPress={() => setActionsOpen(false)}
+                accessibilityLabel="Close actions menu"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 15,
+                  backgroundColor: C.card,
+                  borderWidth: 1,
+                  borderColor: C.border,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="close" size={16} color={C.muted} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Primary Attachment Tile */}
+            <TouchableOpacity
+              onPress={handleAttachDocument}
+              activeOpacity={0.75}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                paddingHorizontal: 14,
+                paddingVertical: 13,
+                borderRadius: 16,
+                backgroundColor: C.card,
+                borderWidth: 1,
+                borderColor: C.border,
+                marginBottom: 18,
+              }}
+            >
+              <View
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 12,
+                  backgroundColor: C.goldSoft,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="document-attach-outline" size={20} color={C.gold} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 14, fontWeight: "600", color: C.text }}>
+                  Attach Document
+                </Text>
+                <Text style={{ fontSize: 11, color: C.muted, marginTop: 1 }}>
+                  .txt · .md · .csv · .json (offline)
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={C.muted} />
+            </TouchableOpacity>
+
+            {/* AI Mode — Compact 3-Column Segmented Picker */}
+            <Text
+              style={{
+                fontSize: 10,
+                fontWeight: "700",
+                letterSpacing: 1.4,
+                color: C.muted,
+                textTransform: "uppercase",
+                marginBottom: 8,
+              }}
+            >
+              AI Mode
+            </Text>
+            <View
+              style={{
+                flexDirection: "row",
+                gap: 8,
+                marginBottom: 18,
+              }}
+            >
+              {AI_MODES.map((mode) => {
+                const active = personality === mode.id;
+                return (
+                  <TouchableOpacity
+                    key={mode.id}
+                    onPress={() => {
+                      setPersonality(mode.id);
+                      setActionsOpen(false);
+                      showToast(`Mode: ${mode.label}`);
+                    }}
+                    activeOpacity={0.75}
+                    style={{
+                      flex: 1,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      paddingVertical: 12,
+                      paddingHorizontal: 6,
+                      borderRadius: 14,
+                      backgroundColor: active ? C.goldSoft : C.card,
+                      borderWidth: 1,
+                      borderColor: active ? C.gold : C.border,
+                      gap: 5,
+                    }}
+                  >
+                    <Ionicons
+                      name={mode.icon}
+                      size={18}
+                      color={active ? C.gold : C.muted}
+                    />
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: active ? "700" : "500",
+                        color: active ? C.gold : C.text,
+                      }}
+                    >
+                      {mode.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* Quick Actions — 2x2 Grid */}
+            <Text
+              style={{
+                fontSize: 10,
+                fontWeight: "700",
+                letterSpacing: 1.4,
+                color: C.muted,
+                textTransform: "uppercase",
+                marginBottom: 8,
+              }}
+            >
+              Quick Actions
+            </Text>
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                justifyContent: "space-between",
+                rowGap: 8,
+              }}
+            >
+              {ACTION_TEMPLATES.map((tpl) => (
+                <TouchableOpacity
+                  key={tpl.label}
+                  onPress={() => {
+                    setMessage(tpl.prefix);
+                    setActionsOpen(false);
+                  }}
+                  activeOpacity={0.75}
+                  style={{
+                    width: "48.5%",
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    paddingHorizontal: 12,
+                    paddingVertical: 12,
+                    borderRadius: 14,
+                    backgroundColor: C.card,
+                    borderWidth: 1,
+                    borderColor: C.border,
+                  }}
+                >
+                  <Ionicons name={tpl.icon} size={16} color={C.gold} />
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      color: C.text,
+                      fontWeight: "500",
+                    }}
+                  >
+                    {tpl.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Subtle Toast Banner */}
+      {toastMsg && (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: 68,
+            alignSelf: "center",
+            zIndex: 20,
+            paddingHorizontal: 14,
+            paddingVertical: 7,
+            borderRadius: 16,
+            backgroundColor: C.card,
+            borderWidth: 1,
+            borderColor: C.goldDim,
+            opacity: toastAnim,
+            transform: [
+              {
+                translateY: toastAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [-8, 0],
+                }),
+              },
+            ],
+          }}
+        >
+          <Text style={{ color: C.gold, fontSize: 12, fontWeight: "600" }}>
+            {toastMsg}
+          </Text>
+        </Animated.View>
+      )}
 
       {/* ── Chat List ─────────────────────────────────────────────────────────── */}
+      <Animated.View style={{ flex: 1, opacity: chatFadeAnim }}>
       <FlatList
         ref={flatListRef}
         data={currentChat}
@@ -1204,20 +1634,25 @@ function ChatScreen() {
           <View
             style={{
               alignItems: "center",
-              paddingVertical: 60,
-              paddingHorizontal: 30,
+              paddingVertical: 40,
+              paddingHorizontal: 22,
             }}
           >
-            <Text style={{ fontSize: 30, color: C.goldDim, marginBottom: 20 }}>
-              ✦
-            </Text>
+            <View style={{ marginBottom: 18 }}>
+              <InteractiveLogo
+                size={76}
+                state={isListening ? "listening" : loading ? "thinking" : "idle"}
+                accent={C.gold}
+                bg={C.card}
+              />
+            </View>
             <Text
               style={{
-                fontFamily: Platform.OS === "ios" ? "Georgia" : "serif",
-                fontSize: 20,
+                fontSize: 22,
+                fontWeight: "700",
                 color: C.text,
-                marginBottom: 10,
-                letterSpacing: 0.5,
+                marginBottom: 8,
+                letterSpacing: 0.2,
               }}
             >
               How can I assist you?
@@ -1228,145 +1663,248 @@ function ChatScreen() {
                 color: C.muted,
                 textAlign: "center",
                 lineHeight: 20,
-                letterSpacing: 0.2,
+                marginBottom: 26,
+                paddingHorizontal: 12,
               }}
             >
               Your private AI runs entirely on-device.{"\n"}No data ever leaves
               your phone.
             </Text>
+
+            {/* Quick-start suggestion chips */}
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                justifyContent: "center",
+                gap: 8,
+                maxWidth: 340,
+              }}
+            >
+              {QUICK_PROMPTS.map((item) => (
+                <TouchableOpacity
+                  key={item.label}
+                  onPress={() => setMessage(item.label)}
+                  activeOpacity={0.75}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    paddingHorizontal: 12,
+                    paddingVertical: 9,
+                    borderRadius: 14,
+                    backgroundColor: C.card,
+                    borderWidth: 1,
+                    borderColor: C.border,
+                    shadowColor: "#000",
+                    shadowOffset: { width: 0, height: 1 },
+                    shadowOpacity: C.bubbleShadow,
+                    shadowRadius: 4,
+                    elevation: 1,
+                  }}
+                >
+                  <Ionicons name={item.icon} size={14} color={C.gold} />
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      color: C.text,
+                      fontWeight: "500",
+                    }}
+                  >
+                    {item.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           </View>
         }
         ListFooterComponent={null}
       />
+      </Animated.View>
 
-      {/* ── Input Bar ─────────────────────────────────────────────────────────── */}
-
+      {/* ── Input Composer ────────────────────────────────────────────────────── */}
       <View
         style={{
-          flexDirection: "row",
-          alignItems: "flex-end",
-          paddingHorizontal: 12,
-          paddingTop: 10,
-          paddingBottom: 6,
+          paddingHorizontal: 14,
+          paddingTop: 8,
+          paddingBottom: 4,
           backgroundColor: C.bg,
-          borderTopWidth: StyleSheet.hairlineWidth,
-          borderTopColor: C.border,
-          gap: 8,
-          marginBottom: keyboardHeight,
         }}
       >
-        {/* New Chat + button */}
-        <TouchableOpacity
-          onPress={createNewSession}
-          activeOpacity={0.75}
-          style={{
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            borderWidth: 1,
-            borderColor: C.goldDim,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: C.card,
-          }}
-        >
-          <Text
+        {attachedDoc && (
+          <View
             style={{
-              color: C.gold,
-              fontSize: 24,
-              lineHeight: 28,
-              fontWeight: "300",
-              marginTop: -1,
+              flexDirection: "row",
+              alignItems: "center",
+              alignSelf: "flex-start",
+              gap: 6,
+              marginBottom: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 12,
+              backgroundColor: C.goldSoft,
+              borderWidth: 1,
+              borderColor: C.goldDim,
+              maxWidth: "90%",
             }}
           >
-            +
-          </Text>
-        </TouchableOpacity>
-
-        {/* Text input */}
+            <Ionicons name="document-text-outline" size={14} color={C.gold} />
+            <Text
+              numberOfLines={1}
+              style={{ color: C.text, fontSize: 12, fontWeight: "500", flexShrink: 1 }}
+            >
+              {attachedDoc.name}
+            </Text>
+            <TouchableOpacity
+              onPress={() => setAttachedDoc(null)}
+              accessibilityLabel="Remove attached document"
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            >
+              <Ionicons name="close-circle" size={16} color={C.muted} />
+            </TouchableOpacity>
+          </View>
+        )}
         <View
           style={{
-            flex: 1,
+            flexDirection: "row",
+            alignItems: "flex-end",
             backgroundColor: C.card,
-            borderRadius: 22,
+            borderRadius: 28,
             borderWidth: 1,
             borderColor: inputFocused ? C.goldDim : C.border,
-            paddingHorizontal: 16,
-            paddingVertical: 10,
-            minHeight: 44,
-            justifyContent: "center",
+            paddingLeft: 6,
+            paddingRight: 6,
+            paddingVertical: 6,
+            gap: 6,
+            shadowColor: "#000",
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: C.composerShadow,
+            shadowRadius: 12,
+            elevation: 4,
           }}
         >
+          {/* + Actions menu button inside composer */}
+          <TouchableOpacity
+            onPress={() => setActionsOpen(true)}
+            accessibilityLabel="Open actions menu"
+            activeOpacity={0.75}
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 19,
+              backgroundColor: C.inputBg,
+              borderWidth: 1,
+              borderColor: C.border,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Ionicons name="add" size={22} color={C.gold} />
+          </TouchableOpacity>
+
+          {/* Text input */}
           <TextInput
             style={{
+              flex: 1,
               color: C.text,
               fontSize: 15,
               lineHeight: 21,
-              maxHeight: 110,
+              minHeight: 38,
+              maxHeight: 120,
+              paddingHorizontal: 6,
+              paddingVertical: 8,
               letterSpacing: 0.1,
             }}
-            placeholder="Ask anything…"
-            placeholderTextColor={C.muted}
+            placeholder={isListening ? "Listening…" : "Message Kintlo AI…"}
+            placeholderTextColor={isListening ? C.gold : C.muted}
             value={message}
             onChangeText={setMessage}
+            editable={isInitialized}
+            multiline
             onFocus={() => setInputFocused(true)}
             onBlur={() => setInputFocused(false)}
             maxLength={2000}
             returnKeyType="send"
             onSubmitEditing={pressSend}
           />
-        </View>
 
-        {/* Send/Stop button - Changes to danger theme when loading */}
-        <Animated.View style={{ transform: [{ scale: sendScale }] }}>
+          {/* Voice-to-text button */}
           <TouchableOpacity
-            onPress={loading ? stopMessage : pressSend}
-            disabled={!message.trim() && !loading}
-            activeOpacity={0.85}
+            onPress={handleVoicePress}
+            accessibilityLabel={
+              isListening ? "Stop voice input" : "Voice to text"
+            }
+            activeOpacity={0.75}
             style={{
-              width: 44,
-              height: 44,
-              borderRadius: loading ? 8 : 22,
-              backgroundColor: loading
-                ? C.danger
-                : !message.trim()
-                  ? C.border
-                  : C.gold,
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              backgroundColor: isListening ? C.danger : "transparent",
+              borderWidth: isListening ? 1 : 0,
+              borderColor: isListening ? C.dangerText : "transparent",
               alignItems: "center",
               justifyContent: "center",
-              borderWidth: loading ? 1 : 0,
-              borderColor: loading ? C.dangerText : "transparent",
             }}
           >
-            {loading ? (
-              <MaterialCommunityIcons
-                name="stop-circle"
-                size={20}
-                color={C.dangerText}
-              />
-            ) : (
-              <Ionicons
-                name="arrow-up"
-                size={20}
-                color={!message.trim() ? C.muted : C.sendIcon}
-              />
-            )}
+            <Ionicons
+              name={isListening ? "mic" : "mic-outline"}
+              size={20}
+              color={isListening ? C.dangerText : C.muted}
+            />
           </TouchableOpacity>
-        </Animated.View>
+
+          {/* Send / Stop button */}
+          <Animated.View style={{ transform: [{ scale: sendScale }] }}>
+            <TouchableOpacity
+              onPress={loading ? stopMessage : pressSend}
+              disabled={!isInitialized || (!message.trim() && !attachedDoc && !loading)}
+              accessibilityLabel={loading ? "Stop generation" : "Send message"}
+              activeOpacity={0.85}
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: loading ? 12 : 19,
+                backgroundColor: loading
+                  ? C.danger
+                  : !message.trim() && !attachedDoc
+                    ? C.inputBg
+                    : C.gold,
+                alignItems: "center",
+                justifyContent: "center",
+                borderWidth: loading ? 1 : 0,
+                borderColor: loading ? C.dangerText : "transparent",
+              }}
+            >
+              {loading ? (
+                <MaterialCommunityIcons
+                  name="stop-circle"
+                  size={20}
+                  color={C.dangerText}
+                />
+              ) : (
+                <Ionicons
+                  name="arrow-up"
+                  size={19}
+                  color={!message.trim() ? C.muted : C.sendIcon}
+                />
+              )}
+            </TouchableOpacity>
+          </Animated.View>
+        </View>
       </View>
 
       <Text
         style={{
           textAlign: "center",
           fontSize: 10,
-          letterSpacing: 0.8,
+          letterSpacing: 0.5,
           color: C.muted,
           paddingBottom: 8,
-          paddingTop: 2,
-          opacity: 0.55,
+          paddingTop: 4,
+          opacity: 0.6,
         }}
       >
-        Responses generated locally · Private by design
+        Kintlo AI runs locally · Nothing leaves your device
       </Text>
     </SafeAreaView>
   );
